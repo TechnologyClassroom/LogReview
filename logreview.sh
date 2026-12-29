@@ -31,8 +31,20 @@ set -euo pipefail
 # Variables are set in the logreview.conf file with the
 # logreview.conf.defaults file containing suggested defaults.
 
-# LogReview depends on these programs: Bash, grep, echo, head, cut, tail, cat,
-# bzcat, zcat, sort, uniq, awk, sed, tee, date
+# Check before the first pipeline so a missing tool cannot hide a config
+# value or leave us with a partial report.
+check_dependencies() {
+  local dependency missing=0
+  for dependency in "$@"; do
+    if ! command -v "$dependency" >/dev/null 2>&1; then
+      printf 'LogReview: missing required command: %s\n' "$dependency" >&2
+      missing=1
+    fi
+  done
+  return "$missing"
+}
+
+check_dependencies awk cat cut date grep head mktemp rm sed sort tail uniq
 
 # Variable load code is from an anonymous SE user.
 # https://unix.stackexchange.com/a/331965/553861
@@ -87,8 +99,10 @@ catlog () {
 # Print all logs to work on.
 catalllog () {
   if [[ $compressiontype =~ "bz" ]]; then
+    check_dependencies bzcat || return 1
     bzcat -f "${logfile}"
   elif [[ $compressiontype =~ "gzip" ]]; then
+    check_dependencies zcat || return 1
     zcat -f "${logfile}"
   else
     echo "compressiontype must be set to either bz or gzip."
@@ -232,7 +246,9 @@ grepexclusion < "$worklog" \
 # Repeat offenders from fail2ban
 if [ -f /var/log/fail2ban.log ]; then
   # Check if fail2ban.log has been modified in the last 24 hours.
+  check_dependencies find
   if find /var/log/fail2ban.log -mtime -1 | LC_ALL=C grep -q '^'; then
+    check_dependencies tee zcat
     echo -e "\nRecent fail2ban.log found."
     echo "Consider migrating to reaction (reaction.ppom.me)."
     echo "Repeat IPs from fail2ban ban logs:"
